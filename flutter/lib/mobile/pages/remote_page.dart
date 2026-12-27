@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/phone_resolution.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -1559,27 +1560,80 @@ TTextMenu? getResolutionMenu(FFI ffi, String id) {
     child: Text(translate("Resolution")),
     onPressed: () {
       ffi.dialogManager.show((setState, close, context) {
-        final children = resolutions
-            .map((e) => getRadio<String>(
-                  Text('${e.width}x${e.height}'),
-                  '${e.width}x${e.height}',
-                  '${display.width}x${display.height}',
-                  (value) {
-                    close();
-                    bind.sessionChangeResolution(
-                      sessionId: ffi.sessionId,
-                      display: pi.currentDisplay,
-                      width: e.width,
-                      height: e.height,
-                    );
-                  },
-                ))
-            .toList();
+        final current = '${display.width}x${display.height}';
+        void change(int width, int height) {
+          close();
+          bind.sessionChangeResolution(
+            sessionId: ffi.sessionId,
+            display: pi.currentDisplay,
+            width: width,
+            height: height,
+          );
+        }
+
+        Widget radio(String label, PhoneSize s) => getRadio<String>(
+              Text(label),
+              s.label,
+              current,
+              (value) => change(s.width, s.height),
+            );
+
+        Widget heading(String text) => Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              child: Text(text,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            );
+
+        final children = <Widget>[];
+        // SMASH-IT-OUT fork: phone-friendly sizes first. Only a Windows PC turns
+        // its screen for a portrait size; it is put back on disconnect.
+        if (pi.platform == kPeerPlatformWindows) {
+          final supported =
+              resolutions.map((e) => PhoneSize(e.width, e.height)).toList();
+          final screen = MediaQuery.of(context).size;
+          final fit = fitPhone(supported, screen.width, screen.height);
+          children.add(heading('For this phone'));
+          if (fit != null) {
+            children.add(radio('Fit this phone (${fit.label})', fit));
+          }
+          if (display.isOriginalResolutionSet &&
+              !display.isOriginalResolution &&
+              !display.isVirtualDisplayResolution) {
+            children.add(radio(
+                'Original (${display.originalWidth}x${display.originalHeight})',
+                PhoneSize(display.originalWidth, display.originalHeight)));
+          }
+          children.add(ListTile(
+            visualDensity: VisualDensity.compact,
+            title: const Text('Custom size...'),
+            onTap: () {
+              close();
+              _customResolutionDialog(ffi, pi.currentDisplay);
+            },
+          ));
+          final portrait = portraitSizes(supported);
+          if (portrait.isNotEmpty) {
+            children.add(heading('Portrait (turns the PC screen)'));
+            children.addAll(portrait.map((s) => radio(s.label, s)));
+          }
+          final fourThree = fourThreeSizes(supported);
+          if (fourThree.isNotEmpty) {
+            children.add(heading('4:3'));
+            children.addAll(fourThree.map(
+                (s) => radio(s.isPortrait ? '${s.label} (3:4)' : s.label, s)));
+          }
+          children.add(heading('All sizes'));
+        }
+        children.addAll(resolutions.map(
+            (e) => radio('${e.width}x${e.height}', PhoneSize(e.width, e.height))));
         return CustomAlertDialog(
           title: Text(translate('Resolution')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: children,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: children,
+            ),
           ),
         );
       }, clickMaskDismiss: true, backDismiss: true).then((value) {
@@ -1587,6 +1641,58 @@ TTextMenu? getResolutionMenu(FFI ffi, String id) {
       });
     },
   );
+}
+
+/// SMASH-IT-OUT fork: type any size, such as 1080x1920. The PC shows it if its
+/// monitor supports it (a portrait size turns the screen); otherwise it stays put.
+void _customResolutionDialog(FFI ffi, int displayIndex) {
+  final controller = TextEditingController();
+  String? error;
+  ffi.dialogManager.show((setState, close, context) {
+    void submit() {
+      final size = parsePhoneSize(controller.text);
+      if (size == null) {
+        setState(() => error = 'Type a size such as 1080x1920');
+        return;
+      }
+      close();
+      bind.sessionChangeResolution(
+        sessionId: ffi.sessionId,
+        display: displayIndex,
+        width: size.width,
+        height: size.height,
+      );
+    }
+
+    return CustomAlertDialog(
+      title: const Text('Custom size'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: 'Width x height, such as 1080x1920',
+              errorText: error,
+            ),
+            onSubmitted: (_) => submit(),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+              'Portrait sizes turn the PC screen. It goes back when you disconnect.'),
+        ],
+      ),
+      actions: [
+        dialogButton('Cancel', onPressed: close, isOutline: true),
+        dialogButton('OK', onPressed: submit),
+      ],
+      onSubmit: submit,
+      onCancel: close,
+    );
+  }, clickMaskDismiss: true, backDismiss: true).then((value) {
+    _disableAndroidSoftKeyboard();
+  });
 }
 
 void sendPrompt(bool isMac, String key) {

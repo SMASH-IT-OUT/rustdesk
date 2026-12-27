@@ -1067,7 +1067,16 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
     }
 }
 
+/// SMASH-IT-OUT fork (Smash's RustDesk with phone fixes): upstream update checks are off.
+pub const SMASH_FORK: bool = true;
+
 pub fn check_software_update() {
+    // SMASH-IT-OUT fork: never offer upstream RustDesk as an update. An upstream
+    // build would drop the fork's phone fixes; the fork's builds come from
+    // BuildBot (SMASH-IT-OUT/rustdesk-releases).
+    if SMASH_FORK {
+        return;
+    }
     if is_custom_client() {
         return;
     }

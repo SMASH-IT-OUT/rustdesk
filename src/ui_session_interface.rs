@@ -56,6 +56,9 @@ use crate::{client::Data, client::Interface};
 #[path = "platform/mobile_wheel.rs"]
 mod mobile_wheel;
 
+/// SMASH-IT-OUT fork: per-PC toggle that flips left-right scroll.
+pub const OPTION_REVERSE_HSCROLL: &str = "reverse-hscroll";
+
 const CHANGE_RESOLUTION_VALID_TIMEOUT_SECS: u64 = 15;
 
 #[derive(Clone, Default)]
@@ -1265,6 +1268,15 @@ impl<T: InvokeUiSession> Session<T> {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let (x, y) = if event_type == MOUSE_TYPE_WHEEL || event_type == MOUSE_TYPE_TRACKPAD {
             mobile_wheel::mobile_wheel_delta((x, y), &self.lc.read().unwrap().reverse_mouse_wheel)
+        } else {
+            (x, y)
+        };
+        // SMASH-IT-OUT fork: flip left-right scroll only, for every app on the PC.
+        // (Excel alone is flipped by the host: phone_fixes.rs.)
+        let (x, y) = if (event_type == MOUSE_TYPE_WHEEL || event_type == MOUSE_TYPE_TRACKPAD)
+            && self.get_toggle_option(OPTION_REVERSE_HSCROLL.to_string())
+        {
+            (x.saturating_neg(), y)
         } else {
             (x, y)
         };

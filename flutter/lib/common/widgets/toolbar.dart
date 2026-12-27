@@ -1451,6 +1451,23 @@ List<TToggleMenu> toolbarKeyboardToggles(FFI ffi) {
         onChanged: enabled ? onChanged : null,
         child: Text(translate('swap-left-right-mouse'))));
   }
+
+  // SMASH-IT-OUT fork: flip left-right scroll only (Excel is already flipped by
+  // the PC itself; this is for any other app that scrolls the wrong way).
+  if (ffiModel.keyboard) {
+    final option = kOptionReverseHScroll;
+    final value =
+        bind.sessionGetToggleOptionSync(sessionId: sessionId, arg: option);
+    onChanged(bool? value) {
+      if (value == null) return;
+      bind.sessionToggleOption(sessionId: sessionId, value: option);
+    }
+
+    v.add(TToggleMenu(
+        value: value,
+        onChanged: !ffi.ffiModel.viewOnly ? onChanged : null,
+        child: Text(translate('reverse-hscroll'))));
+  }
   return _registerToggleMenuShortcuts(ffi, v,
       ownedActionIds: _kToolbarKeyboardToggleActionIds);
 }

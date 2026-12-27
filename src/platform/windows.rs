@@ -2754,6 +2754,41 @@ pub fn get_process_executable_path(process_id: DWORD) -> ResultType<PathBuf> {
     }
 }
 
+/// SMASH-IT-OUT fork: true when the app in front is on the `reverse-hscroll-apps`
+/// list (default Excel), whose left-right scroll the host flips. The answer is kept
+/// per foreground window, so a scroll burst opens the process only once.
+pub fn foreground_reverses_hscroll() -> bool {
+    lazy_static::lazy_static! {
+        static ref LAST: Mutex<(usize, bool, std::time::Instant)> =
+            Mutex::new((0, false, std::time::Instant::now()));
+    }
+    let hwnd = unsafe { GetForegroundWindow() } as usize;
+    if hwnd == 0 {
+        return false;
+    }
+    if let Ok(last) = LAST.lock() {
+        if last.0 == hwnd && last.2.elapsed() < std::time::Duration::from_secs(5) {
+            return last.1;
+        }
+    }
+    let mut process_id: DWORD = 0;
+    unsafe { GetWindowThreadProcessId(hwnd as _, &mut process_id) };
+    let flip = process_id != 0
+        && match get_process_executable_path(process_id) {
+            Ok(path) => {
+                let apps = super::phone_fixes::reverse_hscroll_apps(&Config::get_option(
+                    super::phone_fixes::OPTION_REVERSE_HSCROLL_APPS,
+                ));
+                super::phone_fixes::app_reverses_hscroll(&path.to_string_lossy(), &apps)
+            }
+            Err(_) => false,
+        };
+    if let Ok(mut last) = LAST.lock() {
+        *last = (hwnd, flip, std::time::Instant::now());
+    }
+    flip
+}
+
 pub fn is_foreground_window_elevated() -> ResultType<bool> {
     unsafe {
         let mut process_id: DWORD = 0;
@@ -3195,9 +3230,37 @@ pub(super) fn change_resolution_directly(
     unsafe {
         let mut dm: DEVMODEW = std::mem::zeroed();
         dm.dmSize = std::mem::size_of::<DEVMODEW>() as _;
+        // SMASH-IT-OUT fork (phone screen sizes): a portrait size on a landscape monitor
+        // turns the monitor, and a landscape size turns it back (also the restore on
+        // disconnect). Windows wants width and height already swapped for the turn.
+        let mut cur: DEVMODEW = std::mem::zeroed();
+        cur.dmSize = std::mem::size_of::<DEVMODEW>() as _;
+        let orientation =
+            if EnumDisplaySettingsW(device_name.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur) != 0 {
+                super::phone_fixes::orientation_for(
+                    cur.dmPelsWidth,
+                    cur.dmPelsHeight,
+                    cur.u1.s2().dmDisplayOrientation,
+                    width as _,
+                    height as _,
+                )
+            } else {
+                None
+            };
         dm.dmPelsWidth = width as _;
         dm.dmPelsHeight = height as _;
         dm.dmFields = DM_PELSHEIGHT | DM_PELSWIDTH;
+        if let Some(o) = orientation {
+            log::info!(
+                "Turn display '{}' to orientation {} for {}x{}",
+                name,
+                o,
+                width,
+                height
+            );
+            dm.u1.s2_mut().dmDisplayOrientation = o;
+            dm.dmFields |= DM_DISPLAYORIENTATION;
+        }
         let res = ChangeDisplaySettingsExW(
             device_name.as_ptr(),
             &mut dm,

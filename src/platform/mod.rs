@@ -11,6 +11,10 @@ pub mod windows;
 #[cfg(windows)]
 pub mod win_device;
 
+// SMASH-IT-OUT fork: Excel left-right scroll and phone screen sizes.
+#[cfg(windows)]
+pub mod phone_fixes;
+
 #[cfg(target_os = "macos")]
 pub mod macos;
 
