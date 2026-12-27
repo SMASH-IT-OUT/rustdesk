@@ -6,6 +6,7 @@ import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/smash_update.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -440,8 +441,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         await start_service(true);
       });
     }
+    // SMASH-IT-OUT fork: a newer build in SMASH-IT-OUT/rustdesk-releases.
+    if (isSmashUpdate(updateUrl) && !isCardClosed) {
+      return buildInstallCard(
+          "Status",
+          "${translate('Update available')} (${smashUpdateTag(updateUrl)}).",
+          isWindows ? 'Update' : 'Download',
+          () => runSmashUpdate(),
+          closeButton: true);
+    }
     if (!bind.isCustomClient() &&
         updateUrl.isNotEmpty &&
+        !isSmashUpdate(updateUrl) &&
         !isCardClosed &&
         bind.mainUriPrefixSync().contains('rustdesk')) {
       final isToUpdate = (isWindows || isMacOS) && bind.mainIsInstalled();

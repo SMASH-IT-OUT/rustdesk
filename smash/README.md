@@ -24,7 +24,6 @@ Code: `flutter/lib/common/phone_resolution.dart` (tests in `flutter/test/`), `ge
 ## Other changes
 
 - Android app id `com.smashitout.rustdesk` and name "RustDesk Smash", so it installs beside the store RustDesk.
-- RustDesk's own update offer is off (`SMASH_FORK` in `src/common.rs`): updates come from SMASH-IT-OUT/rustdesk-releases.
 
 ## Building
 
@@ -34,4 +33,16 @@ BuildBot on Blackbox runs `smash\build.ps1` on every push to `master` (low prior
 The APK signing key is made on the first build in `%LOCALAPPDATA%\BuildBotTools\rustdesk\keys`. **Keep it:** a new
 key means the next APK will not install over the old one.
 
-Not done yet: the run-once install and the in-app update check from rustdesk-releases (BUILDRULE rules/19).
+## Installs and updates itself (BUILDRULE rules/19)
+
+- **Run once from anywhere (Windows):** the downloaded `rustdesk-V1.<n>.exe` copies itself to
+  `%LOCALAPPDATA%\Programs\RustDesk Smash\rustdesk.exe`, adds Start menu and desktop shortcuts "RustDesk Smash",
+  starts that copy and closes. No admin rights. Running it again is harmless; a newer download replaces the installed
+  copy. `--portable-here` runs a download where it is. Code: `libs/portable/src/smash_install.rs`.
+- **Updates:** at start and every 4 hours the app asks SMASH-IT-OUT/rustdesk-releases for a newer build. The card
+  "Update available (V1.<n>)" appears. On Windows, Update downloads the EXE, checks its SHA-256, swaps it in (the old
+  one kept as `.old`) and restarts. On the phone, Download opens the APK in the browser. Code: `src/smash_update.rs`,
+  `flutter/lib/common/smash_update.dart`.
+- **Token:** BuildBot bakes in a read-only token (`APP_UPDATE_TOKEN`) and the build number (`SMASH_BUILD_NUMBER`).
+  A token typed in Settings > About > Update token wins. A build without a build number never offers updates.
+- Upstream's update check and auto-updater are off (`SMASH_FORK` in `src/common.rs`).

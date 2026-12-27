@@ -20,7 +20,10 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${1:?usage: build-android.sh <out-dir> [version]}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
-COUNT="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 0)"
+# smash\build.ps1 passes the number in: git in the container may refuse the
+# mounted repo (safe.directory) before it is configured below.
+COUNT="${SMASH_BUILD_NUMBER:-$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 0)}"
+export SMASH_BUILD_NUMBER="$COUNT"
 VERSION="${2:-V1.$COUNT}"
 TOOLS="${TOOLS:-$HOME/.cache/rustdesk-tools}"
 KEYSTORE_DIR="${KEYSTORE_DIR:-$TOOLS/keys}"
