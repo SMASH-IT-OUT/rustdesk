@@ -1073,8 +1073,9 @@ pub const SMASH_FORK: bool = true;
 pub fn check_software_update() {
     // SMASH-IT-OUT fork: never offer upstream RustDesk as an update. An upstream
     // build would drop the fork's phone fixes; the fork's builds come from
-    // BuildBot (SMASH-IT-OUT/rustdesk-releases).
+    // BuildBot (SMASH-IT-OUT/rustdesk-releases), which src/smash_update.rs checks instead.
     if SMASH_FORK {
+        crate::smash_update::start_checks();
         return;
     }
     if is_custom_client() {
@@ -1196,6 +1197,11 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    // SMASH-IT-OUT fork: upstream's auto-updater (src/updater.rs) calls this too;
+    // never let it fetch or install an upstream build.
+    if SMASH_FORK {
+        bail!("Upstream updates are off in the SMASH-IT-OUT fork");
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();

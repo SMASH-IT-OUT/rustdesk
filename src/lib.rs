@@ -66,6 +66,8 @@ mod whiteboard;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod updater;
+// SMASH-IT-OUT fork: updates from Smash's private releases repo.
+mod smash_update;
 
 mod ui_cm_interface;
 mod ui_interface;

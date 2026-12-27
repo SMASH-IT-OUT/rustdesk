@@ -3008,6 +3008,22 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    // SMASH-IT-OUT fork: self-update (src/smash_update.rs). This FFI call is async,
+    // so the network work here does not block the Flutter isolate. "" = done.
+    if key == "smash-update-install" {
+        #[cfg(windows)]
+        return match crate::smash_update::install_update() {
+            Ok(()) => "".to_owned(),
+            Err(e) => e.to_string(),
+        };
+        #[cfg(not(windows))]
+        return "Updating in place works on Windows only.".to_owned();
+    } else if key == "smash-update-apk-link" {
+        return match crate::smash_update::apk_link() {
+            Ok(link) => link,
+            Err(e) => e.to_string(),
+        };
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {

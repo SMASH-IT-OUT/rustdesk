@@ -32,6 +32,11 @@ if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path $Repo $OutDir }
 New-Item -ItemType Directory -Force -Path $OutDir, $Tools, (Join-Path $Tools "keys") | Out-Null
 $Count = (git -C $Repo rev-list --count HEAD).Trim()
 $Version = "V1.$Count"
+# Baked into the app (option_env!) for its update check (src/smash_update.rs) and
+# self-install (libs/portable/src/smash_install.rs). BuildBot also sets
+# APP_UPDATE_TOKEN and APP_UPDATE_REPO; they reach cargo by inheritance and the
+# container by name only (-e NAME), so the token never appears in a command line.
+$env:SMASH_BUILD_NUMBER = $Count
 
 # The same versions as upstream's CI (.github/workflows/flutter-build.yml).
 $RustVersion = "1.75"
@@ -76,6 +81,7 @@ function Build-Linux([string]$what) {
     Run docker @("run", "--rm",
         "-v", "${Repo}:/src", "-v", "rustdesk-tools:/tools", "-v", "${keys}:/keys",
         "-e", "TOOLS=/tools", "-e", "KEYSTORE_DIR=/keys", "-e", "CARGO_TARGET_DIR=/tools/target", "-e", "ONLY=$what",
+        "-e", "SMASH_BUILD_NUMBER", "-e", "APP_UPDATE_TOKEN", "-e", "APP_UPDATE_REPO",
         "smash-rustdesk-linux", "bash", "/src/smash/linux/build-android.sh", "/src/out-linux", $Version)
 }
 

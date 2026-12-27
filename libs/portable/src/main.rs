@@ -8,6 +8,8 @@ use std::{
 use bin_reader::{normalize_path, BinaryReader};
 
 pub mod bin_reader;
+// SMASH-IT-OUT fork: run once and it installs itself.
+mod smash_install;
 #[cfg(windows)]
 mod ui;
 
@@ -295,6 +297,19 @@ fn main() -> Result<(), String> {
             eprintln!("Failed to schedule verified update file cleanup: {}", err);
         }
     }
+
+    // SMASH-IT-OUT fork: a download installs itself to %LOCALAPPDATA%\Programs and
+    // the installed copy runs (smash_install.rs). The RustDesk installer
+    // (`*install.exe`) and quick support keep upstream's behaviour.
+    #[cfg(windows)]
+    if !click_setup && !quick_support {
+        if let Some(installed) = smash_install::self_install(&args) {
+            let mut cmd = Command::new(installed);
+            cmd.args(&args);
+            return cmd.spawn().map(|_| ()).map_err(|e| e.to_string());
+        }
+    }
+    args.retain(|a| a != smash_install::NO_INSTALL_ARG);
 
     let mut ui = false;
     let reader = BinaryReader::new()?;
