@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/phone_resolution.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -21,6 +22,7 @@ import '../../common/widgets/remote_input.dart';
 import '../../models/input_model.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
+import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
@@ -40,16 +42,44 @@ void _disableAndroidSoftKeyboard({bool? isKeyboardVisible}) {
   }
 }
 
+bool handleMobileLocalKeyEvent(KeyEvent event,
+    {required bool remoteFocused, required InputModel inputModel}) {
+  if (event is KeyUpEvent && inputModel.isViewOnly) {
+    // View-only skips normal modifier cleanup; stale physical keys would
+    // otherwise look like touch selections in the input helper.
+    inputModel.handleKeyUpEventModifiers(event);
+  }
+  if (!remoteFocused &&
+      event is KeyUpEvent &&
+      const [
+        PhysicalKeyboardKey.controlLeft,
+        PhysicalKeyboardKey.controlRight,
+        PhysicalKeyboardKey.altLeft,
+        PhysicalKeyboardKey.altRight,
+        PhysicalKeyboardKey.shiftLeft,
+        PhysicalKeyboardKey.shiftRight,
+        PhysicalKeyboardKey.metaLeft,
+        PhysicalKeyboardKey.metaRight,
+      ].contains(event.physicalKey)) {
+    // Local UI may consume key-ups while the remote input path still owns
+    // the modifiers pressed before focus moved.
+    inputModel.handleKeyEvent(event);
+  }
+  return false;
+}
+
 class RemotePage extends StatefulWidget {
   RemotePage(
       {Key? key,
       required this.id,
+      this.loginMethod = '',
       this.password,
       this.isSharedPassword,
       this.forceRelay})
       : super(key: key);
 
   final String id;
+  final String loginMethod;
   final String? password;
   final bool? isSharedPassword;
   final bool? forceRelay;
@@ -96,6 +126,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
+      loginMethod: widget.loginMethod,
       password: widget.password,
       isSharedPassword: widget.isSharedPassword,
       forceRelay: widget.forceRelay,
@@ -107,6 +138,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     });
     WakelockManager.enable(_uniqueKey);
     _physicalFocusNode.requestFocus();
+    HardwareKeyboard.instance.addHandler(_handleLocalKeyEvent);
     gFFI.inputModel.listenToMouse(true);
     gFFI.qualityMonitorModel.checkShowQualityMonitor(sessionId);
     keyboardSubscription =
@@ -122,6 +154,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       }
       _disableAndroidSoftKeyboard(
           isKeyboardVisible: keyboardVisibilityController.isVisible);
+      // Seed shortcut action callbacks once the session is ready, so that
+      // global keyboard shortcuts work even if the user never opens the
+      // toolbar menu. The returned list is intentionally discarded — the
+      // side effect of registering callbacks (inside toolbarControls) is
+      // what we want here.
+      if (mounted) {
+        toolbarControls(context, widget.id, gFFI);
+        // Mobile has no DesktopTabController, so tab-switch shortcuts will
+        // log a no-handler debug line if a user binds one.
+        registerSessionShortcutActions(gFFI);
+        _registerMobileChatShortcut();
+        registerToolbarShortcuts(context, widget.id, gFFI);
+      }
     });
     WidgetsBinding.instance.addObserver(this);
 
@@ -142,6 +187,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
@@ -186,7 +232,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   // For client side
-  // When swithing from other app to this app, try to sync clipboard.
+  // When switching from other app to this app, try to sync clipboard.
   void trySyncClipboard() {
     gFFI.invokeMethod("try_sync_clipboard");
   }
@@ -253,10 +299,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       if (isIOS) {
         _iosKeyboardWorkaroundTimer?.cancel();
         _iosKeyboardWorkaroundTimer = Timer(Duration(milliseconds: 100), () {
-          if (!mounted) return;
+          if (!mounted || gFFI.chatModel.inputNode.hasFocus) return;
           _physicalFocusNode.unfocus();
           _iosKeyboardWorkaroundTimer = Timer(Duration(milliseconds: 50), () {
-            if (!mounted) return;
+            if (!mounted || gFFI.chatModel.inputNode.hasFocus) return;
             _physicalFocusNode.requestFocus();
           });
         });
@@ -335,6 +381,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       // clipboard
       oldValue = '';
     }
+    // This length-only diff assumes the IME appends at the end. If an IME
+    // leaves the caret inside paired punctuation, later insertions can replay
+    // the closing symbol: "()" -> "(a)" sends ")" instead of "a". This is a
+    // client text-diff issue, independent of the host keyboard layout.
     if (newValue.length == oldValue.length) {
       // ?
     } else if (newValue.length < oldValue.length) {
@@ -517,12 +567,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               }
                               return Container(
                                 color: MyTheme.canvasColor,
-                                child: inputModel.isPhysicalMouse.value
-                                    ? getBodyForMobile()
-                                    : RawTouchGestureDetectorRegion(
-                                        child: getBodyForMobile(),
-                                        ffi: gFFI,
-                                      ),
+                                child: withKeyHelpTools(
+                                    inputModel.isPhysicalMouse.value
+                                        ? getBodyForMobile()
+                                        : RawTouchGestureDetectorRegion(
+                                            child: getBodyForMobile(),
+                                            ffi: gFFI,
+                                          )),
                               );
                             }),
                           ),
@@ -533,6 +584,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           )),
     );
   }
+
+  bool _handleLocalKeyEvent(KeyEvent event) => handleMobileLocalKeyEvent(event,
+      remoteFocused: _physicalFocusNode.hasPrimaryFocus, inputModel: inputModel);
 
   Widget getRawPointerAndKeyBody(Widget child) {
     final ffiModel = Provider.of<FfiModel>(context);
@@ -568,14 +622,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         clientClose(sessionId, gFFI);
                       },
                     ),
-                    IconButton(
-                      color: Colors.white,
-                      icon: Icon(Icons.tv),
-                      onPressed: () {
-                        setState(() => _showEdit = false);
-                        showOptions(context, widget.id, gFFI.dialogManager);
-                      },
-                    )
+                    if (bind.mainGetBuildinOption(
+                            key: kOptionHideToolbarDisplaySettings) !=
+                        'Y')
+                      IconButton(
+                        color: Colors.white,
+                        icon: Icon(Icons.tv),
+                        onPressed: () {
+                          setState(() => _showEdit = false);
+                          showOptions(context, widget.id, gFFI.dialogManager);
+                        },
+                      )
                   ] +
                   (isWebDesktop || ffiModel.viewOnly || !ffiModel.keyboard
                       ? []
@@ -597,14 +654,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                   color: Colors.white,
                                   icon: Icon(Icons.keyboard),
                                   onPressed: openKeyboard),
-                              IconButton(
-                                color: Colors.white,
-                                icon: Icon(gFFI.ffiModel.touchMode
-                                    ? Icons.touch_app
-                                    : Icons.mouse),
-                                onPressed: () => setState(
-                                    () => _showGestureHelp = !_showGestureHelp),
-                              ),
+                              if (bind.mainGetBuildinOption(
+                                      key: kOptionHideToolbarKeyboardSettings) !=
+                                  'Y')
+                                IconButton(
+                                  color: Colors.white,
+                                  icon: Icon(gFFI.ffiModel.touchMode
+                                      ? Icons.touch_app
+                                      : Icons.mouse),
+                                  onPressed: () => setState(
+                                      () => _showGestureHelp = !_showGestureHelp),
+                                ),
                             ]) +
                   (isWeb
                       ? []
@@ -654,8 +714,28 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       !gFFI.canvasModel.cursorEmbedded &&
       !gFFI.inputModel.relativeMouseMode.value;
 
+  // The key bar sits above the canvas, outside its gesture region: a touch on the bar must not
+  // also reach the canvas recognizers, which would send it to the remote as a mouse event.
+  // The cursor and the touch-mode virtual mouse stay above the bar, as they were inside the canvas
+  // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
+  Widget withKeyHelpTools(Widget body) => Stack(children: [
+        Positioned.fill(child: body),
+        Obx(() {
+          final chatKeyboardRequested =
+              gFFI.chatModel.softKeyboardRequested.value;
+          return KeyHelpTools(
+              keyboardIsVisible: keyboardVisibilityController.isVisible &&
+                  (_showEdit || chatKeyboardRequested),
+              showGestureHelp: _showGestureHelp);
+        }),
+        if (showCursorPaint) CursorPaint(widget.id),
+        if (gFFI.ffiModel.touchMode)
+          FloatingMouse(
+            ffi: gFFI,
+          ),
+      ]);
+
   Widget getBodyForMobile() {
-    final keyboardIsVisible = keyboardVisibilityController.isVisible;
     return Container(
         color: MyTheme.canvasColor,
         child: Stack(children: () {
@@ -666,9 +746,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               right: 10,
               child: QualityMonitor(gFFI.qualityMonitorModel),
             ),
-            KeyHelpTools(
-                keyboardIsVisible: keyboardIsVisible,
-                showGestureHelp: _showGestureHelp),
             SizedBox(
               width: 0,
               height: 0,
@@ -700,14 +777,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                     ).workaroundFreezeLinuxMint(),
             ),
           ];
-          if (showCursorPaint) {
-            paints.add(CursorPaint(widget.id));
-          }
-          if (gFFI.ffiModel.touchMode) {
-            paints.add(FloatingMouse(
-              ffi: gFFI,
-            ));
-          } else {
+          // Holding a virtual button while another finger drags needs both pointers in the canvas
+          // recognizers (isSpecialHoldDragActive), so these stay inside the gesture region.
+          if (!gFFI.ffiModel.touchMode) {
             paints.add(FloatingMouseWidgets(
               ffi: gFFI,
             ));
@@ -805,9 +877,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }();
   }
 
-  onPressedTextChat(String id) {
+  void _registerMobileChatShortcut() {
+    if (!isMobile) return;
+    gFFI.shortcutModel.register(kShortcutActionToggleChat,
+        () => onPressedTextChat(widget.id, requestSoftKeyboard: false));
+  }
+
+  onPressedTextChat(String id, {bool requestSoftKeyboard = true}) {
+    if (gFFI.chatModel.chatWindowOverlayEntry == null) {
+      setState(() => _showEdit = false);
+    }
     gFFI.chatModel.changeCurrentKey(MessageKey(id, ChatModel.clientModeID));
-    gFFI.chatModel.toggleChatOverlay();
+    gFFI.chatModel.toggleChatOverlay(requestSoftKeyboard: requestSoftKeyboard);
   }
 
   showChatOptions(String id) async {
@@ -834,6 +915,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       VoiceCallStatus.waitingForResponse,
       VoiceCallStatus.connected
     ].contains(gFFI.chatModel.voiceCallStatus.value);
+    if (!isInVoice &&
+        bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) == 'Y') {
+      onPressedTextChat(id);
+      return;
+    }
     final menus = [
       makeTextMenu('Text chat', Icon(Icons.message, color: MyTheme.accent),
           () => onPressedTextChat(widget.id)),
@@ -975,12 +1061,13 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
 
   @override
   Widget build(BuildContext context) {
-    final hasModifierOn = inputModel.ctrl ||
-        inputModel.alt ||
-        inputModel.shift ||
-        inputModel.command;
-
-    if (!_pin && !hasModifierOn && !widget.requestShow) {
+    final keyboard = HardwareKeyboard.instance;
+    // Keep touch selections visible without physical modifiers opening the bar.
+    final hasTouchModifier = (inputModel.ctrl && !keyboard.isControlPressed) ||
+        (inputModel.alt && !keyboard.isAltPressed) ||
+        (inputModel.shift && !keyboard.isShiftPressed) ||
+        (inputModel.command && !keyboard.isMetaPressed);
+    if (!_pin && !hasTouchModifier && !widget.requestShow) {
       gFFI.cursorModel
           .keyHelpToolsVisibilityChanged(null, widget.keyboardIsVisible);
       return Offstage();
@@ -1473,27 +1560,80 @@ TTextMenu? getResolutionMenu(FFI ffi, String id) {
     child: Text(translate("Resolution")),
     onPressed: () {
       ffi.dialogManager.show((setState, close, context) {
-        final children = resolutions
-            .map((e) => getRadio<String>(
-                  Text('${e.width}x${e.height}'),
-                  '${e.width}x${e.height}',
-                  '${display.width}x${display.height}',
-                  (value) {
-                    close();
-                    bind.sessionChangeResolution(
-                      sessionId: ffi.sessionId,
-                      display: pi.currentDisplay,
-                      width: e.width,
-                      height: e.height,
-                    );
-                  },
-                ))
-            .toList();
+        final current = '${display.width}x${display.height}';
+        void change(int width, int height) {
+          close();
+          bind.sessionChangeResolution(
+            sessionId: ffi.sessionId,
+            display: pi.currentDisplay,
+            width: width,
+            height: height,
+          );
+        }
+
+        Widget radio(String label, PhoneSize s) => getRadio<String>(
+              Text(label),
+              s.label,
+              current,
+              (value) => change(s.width, s.height),
+            );
+
+        Widget heading(String text) => Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              child: Text(text,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            );
+
+        final children = <Widget>[];
+        // SMASH-IT-OUT fork: phone-friendly sizes first. Only a Windows PC turns
+        // its screen for a portrait size; it is put back on disconnect.
+        if (pi.platform == kPeerPlatformWindows) {
+          final supported =
+              resolutions.map((e) => PhoneSize(e.width, e.height)).toList();
+          final screen = MediaQuery.of(context).size;
+          final fit = fitPhone(supported, screen.width, screen.height);
+          children.add(heading('For this phone'));
+          if (fit != null) {
+            children.add(radio('Fit this phone (${fit.label})', fit));
+          }
+          if (display.isOriginalResolutionSet &&
+              !display.isOriginalResolution &&
+              !display.isVirtualDisplayResolution) {
+            children.add(radio(
+                'Original (${display.originalWidth}x${display.originalHeight})',
+                PhoneSize(display.originalWidth, display.originalHeight)));
+          }
+          children.add(ListTile(
+            visualDensity: VisualDensity.compact,
+            title: const Text('Custom size...'),
+            onTap: () {
+              close();
+              _customResolutionDialog(ffi, pi.currentDisplay);
+            },
+          ));
+          final portrait = portraitSizes(supported);
+          if (portrait.isNotEmpty) {
+            children.add(heading('Portrait (turns the PC screen)'));
+            children.addAll(portrait.map((s) => radio(s.label, s)));
+          }
+          final fourThree = fourThreeSizes(supported);
+          if (fourThree.isNotEmpty) {
+            children.add(heading('4:3'));
+            children.addAll(fourThree.map(
+                (s) => radio(s.isPortrait ? '${s.label} (3:4)' : s.label, s)));
+          }
+          children.add(heading('All sizes'));
+        }
+        children.addAll(resolutions.map(
+            (e) => radio('${e.width}x${e.height}', PhoneSize(e.width, e.height))));
         return CustomAlertDialog(
           title: Text(translate('Resolution')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: children,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: children,
+            ),
           ),
         );
       }, clickMaskDismiss: true, backDismiss: true).then((value) {
@@ -1501,6 +1641,58 @@ TTextMenu? getResolutionMenu(FFI ffi, String id) {
       });
     },
   );
+}
+
+/// SMASH-IT-OUT fork: type any size, such as 1080x1920. The PC shows it if its
+/// monitor supports it (a portrait size turns the screen); otherwise it stays put.
+void _customResolutionDialog(FFI ffi, int displayIndex) {
+  final controller = TextEditingController();
+  String? error;
+  ffi.dialogManager.show((setState, close, context) {
+    void submit() {
+      final size = parsePhoneSize(controller.text);
+      if (size == null) {
+        setState(() => error = 'Type a size such as 1080x1920');
+        return;
+      }
+      close();
+      bind.sessionChangeResolution(
+        sessionId: ffi.sessionId,
+        display: displayIndex,
+        width: size.width,
+        height: size.height,
+      );
+    }
+
+    return CustomAlertDialog(
+      title: const Text('Custom size'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: 'Width x height, such as 1080x1920',
+              errorText: error,
+            ),
+            onSubmitted: (_) => submit(),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+              'Portrait sizes turn the PC screen. It goes back when you disconnect.'),
+        ],
+      ),
+      actions: [
+        dialogButton('Cancel', onPressed: close, isOutline: true),
+        dialogButton('OK', onPressed: submit),
+      ],
+      onSubmit: submit,
+      onCancel: close,
+    );
+  }, clickMaskDismiss: true, backDismiss: true).then((value) {
+    _disableAndroidSoftKeyboard();
+  });
 }
 
 void sendPrompt(bool isMac, String key) {

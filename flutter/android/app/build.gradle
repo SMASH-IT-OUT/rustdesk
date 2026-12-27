@@ -99,7 +99,8 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId "com.carriez.flutter_hbb"
+        // SMASH-IT-OUT fork: its own id, so it installs beside RustDesk from the Play Store.
+        applicationId "com.smashitout.rustdesk"
         minSdkVersion 22
         targetSdkVersion 36
         versionCode flutterVersionCode.toInteger()
