@@ -4,8 +4,11 @@
 # volume, so a new image does not download them again.
 FROM ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+# build-essential brings `make`: vcpkg builds ffmpeg and libvpx with configure + make. Without
+# it the ffmpeg step ended with "Error code: 127" (command not found), 27 Dec 2026.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates clang cmake curl file git g++ libclang-dev libgtk-3-dev llvm-dev nasm ninja-build \
+      build-essential ca-certificates clang cmake curl file git g++ libclang-dev libgtk-3-dev llvm-dev \
+      make nasm ninja-build perl yasm \
       pkg-config unzip wget xz-utils zip patch openjdk-17-jdk-headless \
       libxdo-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxfixes-dev libasound2-dev \
       libpulse-dev libva-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libunwind-dev \
