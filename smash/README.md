@@ -32,6 +32,23 @@ readjust to it. When the last connection closes, RustDesk puts the PC's own size
 Code: `flutter/lib/common/phone_resolution.dart` (tests in `flutter/test/`), `getResolutionMenu` in
 `flutter/lib/mobile/pages/remote_page.dart`, `orientation_for` and `change_resolution_directly` (Windows).
 
+## 3. Shortcuts that connect straight to one PC
+
+RustDesk already had this; the fork only makes the shortcut easier to find and keeps it up to date.
+
+- **On a Windows PC:** in RustDesk's list of PCs (Recent, Favorites or Address book), open the menu on a PC's card
+  (the three dots, or right-click) and choose **Create desktop shortcut**. A shortcut appears on the desktop, named
+  by the PC's alias or host name and its ID, such as `Office PC (123456789)`. Double-click it to connect. If you
+  saved the password for that PC, it connects with no questions. The shortcut starts the installed copy
+  (`%LOCALAPPDATA%\Programs\RustDesk Smash\rustdesk.exe --connect <id>`), so it uses the newest build.
+- **By hand, anywhere on Windows:** make your own shortcut to `rustdesk.exe --connect <id>`.
+- **A link (PC or phone):** `rustdesk://<id>` opens RustDesk and connects to that PC. On the phone, save the link
+  as a bookmark or a home-screen shortcut in the browser. If the store RustDesk is also installed, Android asks
+  which app to open.
+
+Code: `create_shortcut` in `src/platform/windows.rs`, `connect_shortcut_name` and `connect_shortcut_target` in
+`src/platform/phone_fixes.rs`.
+
 ## Other changes
 
 - Android app id `com.smashitout.rustdesk` and name "RustDesk Smash", so it installs beside the store RustDesk.

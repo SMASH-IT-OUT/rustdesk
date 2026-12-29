@@ -2381,12 +2381,21 @@ pub fn create_shortcut(id: &str) -> ResultType<()> {
         bail!("Invalid peer id for shortcut");
     }
 
-    let exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
-    // https://github.com/rustdesk/rustdesk/issues/13735
-    // Replace ':' with '_' for filename since ':' is not allowed in Windows filenames
-    // https://github.com/rustdesk/hbb_common/blob/8b0e25867375ba9e6bff548acf44fe6d6ffa7c0e/src/config.rs#L1384
-    let filename = id.replace(':', "_");
-    let shortcut_icon_location = get_shortcut_icon_location("", &exe);
+    let current_exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
+    // SMASH-IT-OUT fork: start the installed copy when there is one (it unpacks the
+    // newest build first), and name the shortcut by the PC's alias or host name,
+    // so "connect straight to this PC" shortcuts are easy to tell apart.
+    // ':' is replaced for the file name as upstream did (rustdesk/rustdesk#13735).
+    let local_app_data = std::env::var("LOCALAPPDATA").ok();
+    let exe = super::phone_fixes::connect_shortcut_target(
+        local_app_data.as_deref(),
+        &current_exe,
+        |p| std::path::Path::new(p).is_file(),
+    );
+    let peer = config::PeerConfig::load(id);
+    let alias = peer.options.get("alias").map(|s| s.as_str()).unwrap_or("");
+    let filename = super::phone_fixes::connect_shortcut_name(id, alias, &peer.info.hostname);
+    let shortcut_icon_location = get_shortcut_icon_location("", &current_exe);
     let shortcut = write_vbs(
         format!(
             "

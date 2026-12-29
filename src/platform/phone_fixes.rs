@@ -76,6 +76,49 @@ pub fn orientation_for(cur_w: u32, cur_h: u32, cur_orient: u32, want_w: u32, wan
     }
 }
 
+/// SMASH-IT-OUT fork: the file name (without `.lnk`) of a desktop shortcut that
+/// connects straight to one PC ("Create desktop shortcut", `--connect <id>`).
+/// Upstream names it by the ID alone; a name a person gave the PC is easier to find.
+/// The name goes into a script and a file name, so only plain characters are kept.
+pub fn connect_shortcut_name(id: &str, alias: &str, hostname: &str) -> String {
+    let clean = |s: &str| -> String {
+        let kept: String = s
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+            .take(40)
+            .collect();
+        kept.trim().trim_matches('.').trim().to_owned()
+    };
+    // ':' (an ID with a port) is not allowed in a Windows file name.
+    let id = clean(&id.replace(':', "_"));
+    let alias = clean(alias);
+    let name = if alias.is_empty() { clean(hostname) } else { alias };
+    if name.is_empty() || name == id {
+        id
+    } else {
+        format!("{name} ({id})")
+    }
+}
+
+/// SMASH-IT-OUT fork: the program a connect shortcut starts. The installed copy
+/// (`%LOCALAPPDATA%\Programs\RustDesk Smash\rustdesk.exe`, libs/portable smash_install.rs)
+/// when it exists, because it unpacks the newest build before it connects; the
+/// running program otherwise. `installed_exists` says whether a path is a file.
+pub fn connect_shortcut_target(
+    local_app_data: Option<&str>,
+    current_exe: &str,
+    installed_exists: impl Fn(&str) -> bool,
+) -> String {
+    if let Some(dir) = local_app_data.map(|d| d.trim_end_matches('\\')).filter(|d| !d.is_empty()) {
+        let installed = format!("{dir}\\Programs\\RustDesk Smash\\rustdesk.exe");
+        // A '"' would end the script's string early; no real path holds one.
+        if !installed.contains('"') && installed_exists(&installed) {
+            return installed;
+        }
+    }
+    current_exe.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +165,30 @@ mod tests {
         assert_eq!(orientation_for(1920, 1080, DMDO_90, 1080, 1920), Some(DMDO_DEFAULT));
         // a portrait panel unturned, landscape wish = turn it
         assert_eq!(orientation_for(1080, 1920, DMDO_DEFAULT, 1920, 1080), Some(DMDO_90));
+    }
+
+    #[test]
+    fn connect_shortcut_is_named_by_alias_then_hostname_then_id() {
+        assert_eq!(connect_shortcut_name("123456789", "Office PC", "DESKTOP-1"), "Office PC (123456789)");
+        assert_eq!(connect_shortcut_name("123456789", " ", "DESKTOP-1"), "DESKTOP-1 (123456789)");
+        assert_eq!(connect_shortcut_name("123456789", "", ""), "123456789");
+        assert_eq!(connect_shortcut_name("10.0.0.5:21118", "", ""), "10.0.0.5_21118");
+        // Nothing that could break out of the script or the file name survives.
+        assert_eq!(connect_shortcut_name("1", "a\"b\\c/d:e*f?", ""), "abcdef (1)");
+        assert_eq!(connect_shortcut_name("1", "\u{00e9}\u{4e2d}", "pc"), "pc (1)");
+    }
+
+    #[test]
+    fn connect_shortcut_starts_the_installed_copy_when_there_is_one() {
+        let installed = r"C:\Users\a\AppData\Local\Programs\RustDesk Smash\rustdesk.exe";
+        let cur = r"C:\Users\a\AppData\Local\rustdesk\rustdesk.exe";
+        assert_eq!(
+            connect_shortcut_target(Some(r"C:\Users\a\AppData\Local"), cur, |p| p == installed),
+            installed
+        );
+        assert_eq!(connect_shortcut_target(Some(r"C:\Users\a\AppData\Local\\"), cur, |p| p == installed), installed);
+        assert_eq!(connect_shortcut_target(Some(r"C:\Users\a\AppData\Local"), cur, |_| false), cur);
+        assert_eq!(connect_shortcut_target(None, cur, |_| true), cur);
+        assert_eq!(connect_shortcut_target(Some(""), cur, |_| true), cur);
     }
 }
