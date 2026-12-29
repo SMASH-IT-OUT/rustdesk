@@ -1476,8 +1476,8 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
                 y *= WHEEL_DELTA as i32;
             }
 
-            // SMASH-IT-OUT fork: Excel scrolls left-right the other way round to other
-            // apps, so flip it while Excel (or another app on the list) is in front.
+            // SMASH-IT-OUT fork: flip left-right scroll while an app on the option
+            // `reverse-hscroll-apps` is in front. The list is empty by default.
             #[cfg(windows)]
             if x != 0 && crate::platform::windows::foreground_reverses_hscroll() {
                 x = -x;

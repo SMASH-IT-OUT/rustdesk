@@ -2755,7 +2755,7 @@ pub fn get_process_executable_path(process_id: DWORD) -> ResultType<PathBuf> {
 }
 
 /// SMASH-IT-OUT fork: true when the app in front is on the `reverse-hscroll-apps`
-/// list (default Excel), whose left-right scroll the host flips. The answer is kept
+/// list (empty by default), whose left-right scroll the host flips. The answer is kept
 /// per foreground window, so a scroll burst opens the process only once.
 pub fn foreground_reverses_hscroll() -> bool {
     lazy_static::lazy_static! {

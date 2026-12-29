@@ -1272,7 +1272,7 @@ impl<T: InvokeUiSession> Session<T> {
             (x, y)
         };
         // SMASH-IT-OUT fork: flip left-right scroll only, for every app on the PC.
-        // (Excel alone is flipped by the host: phone_fixes.rs.)
+        // (The host can flip named apps only: phone_fixes.rs, off by default.)
         let (x, y) = if (event_type == MOUSE_TYPE_WHEEL || event_type == MOUSE_TYPE_TRACKPAD)
             && self.get_toggle_option(OPTION_REVERSE_HSCROLL.to_string())
         {
