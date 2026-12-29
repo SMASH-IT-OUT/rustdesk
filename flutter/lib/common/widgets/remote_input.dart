@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/common/touch_scroll.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 
@@ -90,7 +91,9 @@ class _RawTouchGestureDetectorRegionState
   Offset _cacheLongPressPosition = Offset(0, 0);
   // Timestamp of the last long press event.
   int _cacheLongPressPositionTs = 0;
-  double _mouseScrollIntegral = 0; // mouse scroll speed controller
+  // SMASH-IT-OUT fork: finger movement -> wheel steps for the PC, up-down and
+  // left-right (lib/common/touch_scroll.dart).
+  final _touchScroll = TouchScrollAccumulator();
   double _scale = 1;
 
   // Workaround tap down event when two fingers are used to scale(mobile)
@@ -474,7 +477,12 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
 
-    if (canvasLocked) return;
+    if (canvasLocked) {
+      // SMASH-IT-OUT fork: with "Lock canvas" on the picture stays put, so a
+      // two-finger swipe scrolls the PC instead (it did nothing before).
+      _scrollPeerByTouch(d.focalPointDelta);
+      return;
+    }
 
     if ((isDesktop || isWebDesktop)) {
       final scale = ((d.scale - _scale) * 1000).toInt();
@@ -520,16 +528,16 @@ class _RawTouchGestureDetectorRegionState
 
   get onThreeFingerVerticalDragUpdate => ffi.ffiModel.isPeerAndroid
       ? null
-      : (d) {
-          _mouseScrollIntegral += d.delta.dy / 4;
-          if (_mouseScrollIntegral > 1) {
-            inputModel.scroll(1);
-            _mouseScrollIntegral = 0;
-          } else if (_mouseScrollIntegral < -1) {
-            inputModel.scroll(-1);
-            _mouseScrollIntegral = 0;
-          }
-        };
+      : (d) => _scrollPeerByTouch(d.delta);
+
+  // SMASH-IT-OUT fork: scroll the PC so its page follows the fingers, up-down
+  // and left-right. Upstream sent up-down only.
+  void _scrollPeerByTouch(Offset delta) {
+    if (ffi.ffiModel.isPeerAndroid) return;
+    final steps = _touchScroll.add(delta.dx, delta.dy);
+    if (steps.isZero) return;
+    inputModel.scrollXY(steps.x, steps.y);
+  }
 
   makeGestures(BuildContext context) {
     return <Type, GestureRecognizerFactory>{

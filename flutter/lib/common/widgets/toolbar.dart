@@ -1452,8 +1452,7 @@ List<TToggleMenu> toolbarKeyboardToggles(FFI ffi) {
         child: Text(translate('swap-left-right-mouse'))));
   }
 
-  // SMASH-IT-OUT fork: flip left-right scroll only (Excel is already flipped by
-  // the PC itself; this is for any other app that scrolls the wrong way).
+  // SMASH-IT-OUT fork: flip left-right scroll only, for this remote PC.
   if (ffiModel.keyboard) {
     final option = kOptionReverseHScroll;
     final value =

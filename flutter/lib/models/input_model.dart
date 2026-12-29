@@ -1476,6 +1476,22 @@ class InputModel {
             .encode(modify({'id': id, 'type': 'wheel', 'y': y.toString()})));
   }
 
+  /// SMASH-IT-OUT fork: send a wheel event with left-right [x] and up-down [y]
+  /// steps. Positive [y] is wheel up; positive [x] scrolls left (the page moves
+  /// right), the same signs `onPointerSignalImage` sends for a mouse wheel.
+  Future<void> scrollXY(int x, int y) async {
+    if (isViewCamera) return;
+    if (x == 0) return scroll(y);
+    await bind.sessionSendMouse(
+        sessionId: sessionId,
+        msg: json.encode(modify({
+          'id': id,
+          'type': 'wheel',
+          'x': x.toString(),
+          'y': y.toString()
+        })));
+  }
+
   /// Reset key modifiers to false, including [shift], [ctrl], [alt] and [command].
   void resetModifiers() {
     shift = ctrl = alt = command = false;

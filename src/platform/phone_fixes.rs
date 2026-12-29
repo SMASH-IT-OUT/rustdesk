@@ -1,10 +1,11 @@
 //! SMASH-IT-OUT fork: two fixes for driving a Windows PC from a phone (Smash, 27 Dec 2026).
 //!
-//! 1. Left-right scrolling in Excel went the wrong way. Excel reads horizontal wheel
-//!    messages (WM_MOUSEHWHEEL) the opposite way round to browsers and most other apps,
-//!    so the host flips the horizontal scroll while an app on the list is in front.
-//!    The list is the option `reverse-hscroll-apps` (comma separated exe names);
-//!    empty means the default, `excel.exe`; `none` turns it off.
+//! 1. Left-right scrolling per app. The host can flip the horizontal scroll while an
+//!    app on a list is in front. The list is the option `reverse-hscroll-apps` (comma
+//!    separated exe names, such as `excel.exe`). It is EMPTY by default since 29 Dec
+//!    2026: the first version flipped Excel on a guess that was never tested, and the
+//!    phone sent no left-right scroll at all then (see flutter/lib/common/touch_scroll.dart),
+//!    so the flip could only turn a PC-to-PC scroll in Excel the wrong way round.
 //! 2. Phone-friendly screen sizes: a portrait size on a landscape monitor turns the
 //!    monitor (Windows display orientation) instead of failing, and a landscape size
 //!    turns it back. The original size, and so the original orientation, is put back
@@ -14,7 +15,7 @@
 
 /// The option that lists the apps whose left-right scroll the host flips.
 pub const OPTION_REVERSE_HSCROLL_APPS: &str = "reverse-hscroll-apps";
-pub const DEFAULT_REVERSE_HSCROLL_APPS: &str = "excel.exe";
+pub const DEFAULT_REVERSE_HSCROLL_APPS: &str = "";
 
 /// The exe names (lower case) whose horizontal scroll is flipped, from the option's value.
 pub fn reverse_hscroll_apps(option: &str) -> Vec<String> {
@@ -80,8 +81,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_list_is_excel_and_none_turns_it_off() {
-        assert_eq!(reverse_hscroll_apps(""), vec!["excel.exe".to_string()]);
+    fn default_list_is_empty_and_none_turns_it_off() {
+        assert!(reverse_hscroll_apps("").is_empty());
+        assert!(reverse_hscroll_apps("  ").is_empty());
         assert!(reverse_hscroll_apps("none").is_empty());
         assert_eq!(
             reverse_hscroll_apps("EXCEL, winword.exe;; "),
@@ -91,12 +93,14 @@ mod tests {
 
     #[test]
     fn matches_exe_name_from_full_path() {
-        let apps = reverse_hscroll_apps("");
+        let apps = reverse_hscroll_apps("excel");
         assert!(app_reverses_hscroll(
             r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE",
             &apps
         ));
         assert!(!app_reverses_hscroll(r"C:\Program Files\Google\Chrome\chrome.exe", &apps));
+        assert!(!app_reverses_hscroll(r"C:\x\notexcel.exe", &apps));
+        assert!(!app_reverses_hscroll(r"C:\x\EXCEL.EXE", &reverse_hscroll_apps("")));
         assert!(!app_reverses_hscroll(r"C:\x\notexcel.exe", &apps));
     }
 

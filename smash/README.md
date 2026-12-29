@@ -1,17 +1,28 @@
 # Smash's RustDesk fork
 
-This fork adds two fixes for driving a Windows PC from a phone (Smash, 27 Dec 2026).
+This fork adds fixes for driving a Windows PC from a phone (Smash, 27 Dec 2026).
 
-## 1. Left-right scrolling in Excel
+## 1. Scrolling the PC from the phone, up-down and left-right
 
-Excel reads sideways scrolling the other way round from most Windows apps, so swiping left moved the sheet right.
+What was wrong (found 29 Dec 2026): the phone app could only scroll the PC up and down (three fingers). It sent no
+left-right scroll at all. A two-finger swipe never reached the PC: it moved the phone's own picture of the PC.
 
-- **On the PC (automatic):** when Excel is the window in front, the PC flips left-right scrolling. The list of apps
-  is the option `reverse-hscroll-apps` (default `excel.exe`; comma-separated; `none` turns it off).
-  Code: `src/platform/phone_fixes.rs`, `foreground_reverses_hscroll` in `src/platform/windows.rs`,
-  `src/server/input_service.rs`.
-- **On the phone or PC you connect from (per remote PC):** the toolbar toggle "Reverse left-right scroll", for any
-  other app that scrolls the wrong way. Code: `src/ui_session_interface.rs` (`reverse-hscroll`).
+Table 1: touch gestures on the phone
+
+| Gesture | What it does |
+|---|---|
+| Three-finger swipe, any direction | Scrolls the PC up-down or left-right. The page follows your fingers. |
+| Two-finger swipe or pinch | Moves or zooms the phone's picture of the PC. The PC does not scroll. |
+| Two-finger swipe with **Lock canvas** on (display menu) | Scrolls the PC, like three fingers. The picture stays put. |
+
+- **If left-right goes the wrong way for you:** turn on the toolbar toggle "Reverse left-right scroll". It is kept
+  per remote PC and works from the phone and from a PC. Code: `src/ui_session_interface.rs` (`reverse-hscroll`).
+- **One app only:** the PC can flip left-right scrolling while a named app is in front. Set the option
+  `reverse-hscroll-apps` on that PC, for example `excel.exe` (comma-separated). It is empty by default: the first
+  version flipped Excel on a guess that was never tested. Code: `src/platform/phone_fixes.rs`,
+  `foreground_reverses_hscroll` in `src/platform/windows.rs`, `src/server/input_service.rs`.
+- Code for the gestures: `flutter/lib/common/touch_scroll.dart` (tests in `flutter/test/`),
+  `_scrollPeerByTouch` in `flutter/lib/common/widgets/remote_input.dart`.
 
 ## 2. Screen sizes that suit a phone
 
