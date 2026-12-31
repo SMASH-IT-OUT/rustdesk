@@ -88,6 +88,11 @@ function Build-Linux([string]$what) {
 function Ensure-Rust {
     $env:CARGO_HOME = Join-Path $Tools "cargo"; $env:RUSTUP_HOME = Join-Path $Tools "rustup"
     $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
+    # cargo's built-in git (libgit2) fails on Windows' 260-character path limit: wezterm's harfbuzz submodule has a
+    # longer file (1 Jan 2027, "path too long"). The git command line with core.longpaths handles it. Set for this
+    # process only, never in the PC's own git config.
+    $env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"
+    $env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"
     if (-not (Test-Path "$env:CARGO_HOME\bin\rustup.exe")) {
         $init = Join-Path $Tools "rustup-init.exe"
         Download "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe" $init
