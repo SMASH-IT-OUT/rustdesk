@@ -183,6 +183,8 @@ function Use-VisualStudio {
     if (-not (Test-Path $vswhere)) { throw "Visual Studio 2022 (or its Build Tools) with C++ is not installed" }
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if (-not $vs) { throw "Visual Studio is installed without the C++ tools (Desktop development with C++)" }
+    $ver = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+    $script:VsMajor = [int](($ver -split '\.')[0])
     Log "Visual Studio: $vs"
 }
 
@@ -202,6 +204,17 @@ function Build-Windows {
     if (-not (Test-Path (Join-Path $Repo "flutter\lib\generated_bridge.dart"))) { Build-Linux "bridge" }
     Run flutter @("pub", "get", "--enforce-lockfile") (Join-Path $Repo "flutter")
     Get-ChildItem $Repo -Filter "rustdesk-*-install.exe" | Remove-Item -Force
+    # A CMake build folder remembers its generator and refuses another one. Builds before PR #13 left
+    # "Visual Studio 16 2019" in flutter\build\windows (1 Jan 2027), and `git clean` keeps that ignored folder.
+    # Drop a cache that names a generator other than the one Flutter uses now.
+    $want = if ($script:VsMajor -ge 18) { "Visual Studio 18 2026" } else { "Visual Studio 17 2022" }
+    Get-ChildItem (Join-Path $Repo "flutter\build\windows") -Recurse -Filter "CMakeCache.txt" -ErrorAction SilentlyContinue |
+        Where-Object { -not (Select-String -Path $_.FullName -SimpleMatch "CMAKE_GENERATOR:INTERNAL=$want" -Quiet) } |
+        ForEach-Object {
+            Log "windows: removing the CMake cache in $($_.DirectoryName) (made for another Visual Studio)"
+            Remove-Item -Force $_.FullName
+            Remove-Item -Recurse -Force (Join-Path $_.DirectoryName "CMakeFiles") -ErrorAction SilentlyContinue
+        }
     Log "windows: build.py --portable --flutter --hwcodec --vram"
     Run python3 @("build.py", "--portable", "--flutter", "--hwcodec", "--vram")
     $exe = Get-ChildItem $Repo -Filter "rustdesk-*-install.exe" | Select-Object -First 1
