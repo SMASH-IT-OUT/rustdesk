@@ -135,6 +135,19 @@ function Ensure-Flutter {
         Run git @("apply", (Join-Path $Repo ".github\patches\flutter_3.24.4_dropdown_menu_enableFilter.diff")) $dir
     }
     $env:PATH = "$dir\bin;$env:PATH"
+    # Flutter 3.24 tells CMake "Visual Studio 16 2019" for every Visual Studio that is not 2022, so a PC with only
+    # Visual Studio 2026 (version 18, as Blackbox has) fails with "could not find any instance of Visual Studio"
+    # (1 Jan 2027). Flutter's own master maps 18 to "Visual Studio 18 2026": add that line, then delete the tool's
+    # snapshot so flutter rebuilds it. Runs once; a fresh checkout gets it again.
+    $vsDart = Join-Path $dir "packages\flutter_tools\lib\src\windows\visual_studio.dart"
+    $src = [IO.File]::ReadAllText($vsDart)
+    if (-not $src.Contains("Visual Studio 18 2026")) {
+        $src = $src.Replace("      17 => 'Visual Studio 17 2022',", "      18 => 'Visual Studio 18 2026',`n      17 => 'Visual Studio 17 2022',")
+        if (-not $src.Contains("Visual Studio 18 2026")) { throw "could not add Visual Studio 2026 to $vsDart" }
+        [IO.File]::WriteAllText($vsDart, $src)
+        Remove-Item -Force (Join-Path $dir "bin\cache\flutter_tools.snapshot"), (Join-Path $dir "bin\cache\flutter_tools.stamp") -ErrorAction SilentlyContinue
+        Log "flutter: taught Flutter $FlutterVersion the Visual Studio 2026 CMake generator"
+    }
     $stamp = Join-Path $dir "rustdesk-engine.stamp"
     if ((Get-Content $stamp -ErrorAction SilentlyContinue) -ne $EngineSha256) {
         Run flutter @("config", "--no-analytics")
