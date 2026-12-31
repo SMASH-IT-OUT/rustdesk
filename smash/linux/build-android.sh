@@ -174,6 +174,11 @@ build_apk() {
   log "vcpkg: arm64-v8a libraries (the first build takes a long time)"
   "$REPO/flutter/build_android_deps.sh" arm64-v8a
   log "rust: librustdesk for arm64"
+  # bindgen (hwcodec, scrap) gets no Android sysroot from cargo-ndk without --bindgen, so clang
+  # read the build box's /usr/include and stopped at "'bits/libc-header-start.h' file not
+  # found" (31 Dec 2026). Give it the NDK's, as `cargo ndk --bindgen` would.
+  local sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+  export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--sysroot=$sysroot -I$sysroot/usr/include/aarch64-linux-android"
   ( cd "$REPO" && ./flutter/ndk_arm64.sh )
   local jni="$REPO/flutter/android/app/src/main/jniLibs/arm64-v8a"
   mkdir -p "$jni"

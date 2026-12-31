@@ -8,10 +8,11 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 # Cargo does not turn on the `vendored` feature that the Android target gets, so it needs the
 # system OpenSSL. Without it the APK build ended with "Could not find directory of OpenSSL
 # installation", 30 Dec 2026.
+# gcc-multilib and g++-multilib: upstream's Android CI job installs them too.
 # build-essential brings `make`: vcpkg builds ffmpeg and libvpx with configure + make. Without
 # it the ffmpeg step ended with "Error code: 127" (command not found), 27 Dec 2026.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates clang cmake curl file git g++ libclang-dev libgtk-3-dev llvm-dev \
+      build-essential ca-certificates clang cmake curl file gcc-multilib git g++ g++-multilib libclang-dev libgtk-3-dev llvm-dev \
       make nasm ninja-build perl yasm \
       pkg-config unzip wget xz-utils zip patch openjdk-17-jdk-headless \
       libxdo-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxfixes-dev libasound2-dev \
