@@ -86,11 +86,15 @@ function Build-Linux([string]$what) {
 }
 
 function Ensure-Rust {
-    $env:CARGO_HOME = Join-Path $Tools "cargo"; $env:RUSTUP_HOME = Join-Path $Tools "rustup"
+    # CARGO_HOME sits on a SHORT path: cargo checks out git dependencies' submodules with its built-in git
+    # (libgit2), which stops at Windows' 260-character limit. wezterm's harfbuzz submodule has a 205-character
+    # file path under cargo\git\checkouts, too long below BuildBotTools (1 Jan 2027, "path too long"). Upstream's CI
+    # builds from C:\Users\runneradmin\.cargo. RUSTDESK_CARGO_HOME overrides it.
+    $env:CARGO_HOME = if ($env:RUSTDESK_CARGO_HOME) { $env:RUSTDESK_CARGO_HOME } else { "$env:SystemDrive\rdcargo" }
+    $env:RUSTUP_HOME = Join-Path $Tools "rustup"
     $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
-    # cargo's built-in git (libgit2) fails on Windows' 260-character path limit: wezterm's harfbuzz submodule has a
-    # longer file (1 Jan 2027, "path too long"). The git command line with core.longpaths handles it. Set for this
-    # process only, never in the PC's own git config.
+    # Fetches go through the git command line with core.longpaths too, for this process only (never the PC's own
+    # git config).
     $env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"
     $env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"
     if (-not (Test-Path "$env:CARGO_HOME\bin\rustup.exe")) {
