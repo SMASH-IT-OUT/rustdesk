@@ -69,12 +69,15 @@ ensure_flutter() {   # $1 = version; prints its bin dir
     curl -sSfL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${v}-stable.tar.xz" \
       | tar -xJ -C "$TOOLS"
     mv "$TOOLS/flutter" "$dir"
-    git config --global --add safe.directory "$dir"
     if [ "$v" = "3.24.5" ]; then   # upstream patches 3.24.x the same way (dropdown menu filter)
       git -C "$dir" apply "$REPO/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
     fi
     "$dir/bin/flutter" config --no-analytics >/dev/null 2>&1 || true
   fi
+  # Every run: the container is new each build, so a safe.directory set when Flutter was
+  # downloaded is gone next time, and Flutter then reads its version as 0.0.0-unknown (31 Dec 2026).
+  git config --global --get-all safe.directory | grep -qxF "$dir" \
+    || git config --global --add safe.directory "$dir"
   echo "$dir/bin"
 }
 
